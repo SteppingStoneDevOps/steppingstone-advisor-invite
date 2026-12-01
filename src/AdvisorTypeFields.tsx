@@ -19,6 +19,12 @@ import { Field, Input, Select, labelBase } from "./ui";
  * platform — Faculty wins, a set mapping to nothing is "not bookable" — so we render that from data
  * rather than hard-coding names. Shows the role-specific field: Department (Faculty / Department
  * Head) or Courses (Tutor).
+ *
+ * Departments (v0.4.0): pass `selectedDepartments` + `onDepartmentsChange` and the Department field
+ * becomes a searchable multi-select, because a Faculty member can coordinate more than one
+ * department (platform `academic_department_ids`, a set that replaces the whole set on write).
+ * Without them the field stays the single `department` select, exactly as in v0.3.x, so a hub can
+ * adopt the set when its backend lane returns it.
  */
 export function AdvisorTypeFields({
   designations,
@@ -28,6 +34,8 @@ export function AdvisorTypeFields({
   onPrefixChange,
   department,
   onDepartmentChange,
+  selectedDepartments,
+  onDepartmentsChange,
   courses,
   onCoursesChange,
   catalog,
@@ -40,11 +48,15 @@ export function AdvisorTypeFields({
   onPrefixChange: (p: string) => void;
   department: string;
   onDepartmentChange: (d: string) => void;
+  /** Multi-department mode: the chosen entries from `departments`. */
+  selectedDepartments?: string[];
+  onDepartmentsChange?: (d: string[]) => void;
   courses: string[];
   onCoursesChange: (c: string[]) => void;
   catalog: CourseOption[];
   departments: string[];
 }) {
+  const multiDepartment = selectedDepartments !== undefined && onDepartmentsChange !== undefined;
   const selected = designations.filter((d) => selectedIds.includes(d.id));
   const showDepartment = setNeedsDepartment(selected);
   const showCourses = setNeedsCourses(selected);
@@ -96,7 +108,21 @@ export function AdvisorTypeFields({
         </p>
       </fieldset>
 
-      {showDepartment && (
+      {showDepartment && multiDepartment && (
+        <Field label="Departments">
+          <SearchMultiSelect
+            options={departments}
+            selected={selectedDepartments}
+            onChange={onDepartmentsChange}
+            searchLabel="Search departments"
+            placeholder="Search departments…"
+            noMatch="No matching departments."
+            allAdded="All departments added."
+          />
+        </Field>
+      )}
+
+      {showDepartment && !multiDepartment && (
         <Field label="Department">
           <Select value={department} onChange={(e) => onDepartmentChange(e.target.value)}>
             <option value="" disabled>
@@ -138,15 +164,51 @@ function CourseMultiSelect({
   selected: string[];
   onChange: (next: string[]) => void;
 }) {
+  const options = useMemo(() => catalog.map((c) => c.name), [catalog]);
+  return (
+    <SearchMultiSelect
+      id={id}
+      options={options}
+      selected={selected}
+      onChange={onChange}
+      searchLabel="Search courses"
+      placeholder="Search courses…"
+      noMatch="No matching courses."
+      allAdded="All courses added."
+    />
+  );
+}
+
+/* Chips for the chosen entries, a search box, and the remaining options to add. Used for a
+   Tutor's courses and a Faculty / Department Head's departments. */
+function SearchMultiSelect({
+  id,
+  options,
+  selected,
+  onChange,
+  searchLabel,
+  placeholder,
+  noMatch,
+  allAdded,
+}: {
+  /** Set by the wrapping `Field`; lands on the search input so the label click focuses it. */
+  id?: string;
+  options: string[];
+  selected: string[];
+  onChange: (next: string[]) => void;
+  searchLabel: string;
+  placeholder: string;
+  noMatch: string;
+  allAdded: string;
+}) {
   const [query, setQuery] = useState("");
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return catalog
-      .map((c) => c.name)
+    return options
       .filter((name) => !selected.includes(name))
       .filter((name) => (q ? name.toLowerCase().includes(q) : true));
-  }, [catalog, selected, query]);
+  }, [options, selected, query]);
 
   return (
     <div>
@@ -175,19 +237,17 @@ function CourseMultiSelect({
         <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
         <Input
           id={id}
-          aria-label="Search courses"
+          aria-label={searchLabel}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search courses…"
+          placeholder={placeholder}
           className="pl-8"
         />
       </div>
 
       <div className="mt-1 max-h-40 overflow-y-auto rounded-lg border border-border-soft">
         {matches.length === 0 ? (
-          <p className="px-3 py-2 text-sm text-faint">
-            {query ? "No matching courses." : "All courses added."}
-          </p>
+          <p className="px-3 py-2 text-sm text-faint">{query ? noMatch : allAdded}</p>
         ) : (
           matches.map((name) => (
             <button
